@@ -1,0 +1,1020 @@
+<!DOCTYPE html>
+
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>RUNCONQUER — Claim the World</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<!-- Firebase -->
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+  import { getFirestore, collection, addDoc, getDocs, query, where, deleteDoc, doc, onSnapshot, serverTimestamp, Timestamp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+
+// ─── FIREBASE CONFIG (free anonymous usage) ─────────────────────────────────
+// To use your own Firebase project:
+// 1. Go to https://console.firebase.google.com
+// 2. Create a project, enable Firestore in test mode
+// 3. Replace the config below with your project’s config
+// 4. No API key restrictions needed for Firestore in test mode
+const firebaseConfig = {
+apiKey: “AIzaSyDemo_Replace_With_Your_Own_Key”,
+authDomain: “runconquer-demo.firebaseapp.com”,
+projectId: “runconquer-demo”,
+storageBucket: “runconquer-demo.appspot.com”,
+messagingSenderId: “000000000000”,
+appId: “1:000000000000:web:0000000000000000000000”
+};
+
+let db = null;
+let onlineMode = false;
+
+try {
+const app = initializeApp(firebaseConfig);
+db = getFirestore(app);
+onlineMode = true;
+console.log(“Firebase connected”);
+} catch(e) {
+console.warn(“Firebase not configured — running offline only”, e);
+}
+
+window.__firestore = { db, onlineMode, collection, addDoc, getDocs, query, where, deleteDoc, doc, onSnapshot, serverTimestamp, Timestamp };
+</script>
+
+<style>
+  :root {
+    --bg: #0a0a0f;
+    --surface: #12121a;
+    --border: #2a2a3a;
+    --accent: #00ff88;
+    --accent2: #ff3366;
+    --accent3: #3388ff;
+    --text: #e8e8f0;
+    --muted: #555570;
+    --warn: #ffaa00;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'DM Mono', monospace;
+    height: 100dvh;
+    overflow: hidden;
+    user-select: none;
+  }
+
+  /* ── MAP ── */
+  #map {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+  }
+
+  /* ── HUD TOP ── */
+  #hud-top {
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    z-index: 1000;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 16px;
+    background: linear-gradient(to bottom, rgba(10,10,15,0.95) 70%, transparent);
+    pointer-events: none;
+  }
+
+  #logo {
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 28px;
+    letter-spacing: 3px;
+    color: var(--accent);
+    text-shadow: 0 0 20px rgba(0,255,136,0.5);
+  }
+
+  #logo span { color: var(--accent2); }
+
+  #status-bar {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    pointer-events: all;
+  }
+
+  .badge {
+    font-size: 10px;
+    letter-spacing: 1px;
+    padding: 4px 10px;
+    border-radius: 2px;
+    font-weight: 500;
+    text-transform: uppercase;
+  }
+  .badge-online { background: rgba(0,255,136,0.15); color: var(--accent); border: 1px solid rgba(0,255,136,0.3); }
+  .badge-offline { background: rgba(255,170,0,0.15); color: var(--warn); border: 1px solid rgba(255,170,0,0.3); }
+
+  /* ── HUD BOTTOM ── */
+  #hud-bottom {
+    position: absolute;
+    bottom: 0; left: 0; right: 0;
+    z-index: 1000;
+    padding: 16px;
+    background: linear-gradient(to top, rgba(10,10,15,0.97) 60%, transparent);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  #stats-row {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+  }
+
+  .stat-card {
+    background: rgba(18,18,26,0.8);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 8px 10px;
+    text-align: center;
+  }
+  .stat-label {
+    font-size: 9px;
+    letter-spacing: 1.5px;
+    color: var(--muted);
+    text-transform: uppercase;
+    margin-bottom: 4px;
+  }
+  .stat-value {
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 22px;
+    line-height: 1;
+    color: var(--accent);
+  }
+  .stat-unit {
+    font-size: 9px;
+    color: var(--muted);
+    margin-top: 2px;
+  }
+
+  #btn-row {
+    display: flex;
+    gap: 10px;
+  }
+
+  .btn {
+    flex: 1;
+    padding: 14px;
+    border: none;
+    border-radius: 3px;
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 18px;
+    letter-spacing: 2px;
+    cursor: pointer;
+    transition: all 0.15s;
+    position: relative;
+    overflow: hidden;
+  }
+  .btn:active { transform: scale(0.97); }
+
+  #btn-run {
+    background: var(--accent);
+    color: #000;
+    box-shadow: 0 0 30px rgba(0,255,136,0.3);
+  }
+  #btn-run.running {
+    background: var(--accent2);
+    box-shadow: 0 0 30px rgba(255,51,102,0.4);
+    animation: pulse-btn 1.5s ease-in-out infinite;
+  }
+  @keyframes pulse-btn {
+    0%, 100% { box-shadow: 0 0 20px rgba(255,51,102,0.3); }
+    50% { box-shadow: 0 0 45px rgba(255,51,102,0.6); }
+  }
+
+  #btn-center {
+    background: rgba(30,30,45,0.9);
+    color: var(--text);
+    border: 1px solid var(--border);
+    flex: 0 0 auto;
+    padding: 14px 18px;
+    font-size: 16px;
+  }
+  #btn-center:hover { border-color: var(--accent3); color: var(--accent3); }
+
+  #btn-leaderboard {
+    background: rgba(30,30,45,0.9);
+    color: var(--text);
+    border: 1px solid var(--border);
+    flex: 0 0 auto;
+    padding: 14px 18px;
+    font-size: 16px;
+  }
+  #btn-leaderboard:hover { border-color: var(--warn); color: var(--warn); }
+
+  /* ── RESET COUNTDOWN ── */
+  #reset-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 10px;
+    color: var(--muted);
+    letter-spacing: 1px;
+  }
+  #reset-bar .dot {
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: var(--accent2);
+    animation: blink 2s ease-in-out infinite;
+  }
+  @keyframes blink { 0%,100% { opacity:1 } 50% { opacity:0.2 } }
+
+  #progress-bar-wrap {
+    height: 3px;
+    background: rgba(255,255,255,0.05);
+    border-radius: 2px;
+    overflow: hidden;
+    flex: 1;
+  }
+  #progress-bar {
+    height: 100%;
+    background: linear-gradient(90deg, var(--accent2), var(--warn));
+    transition: width 1s linear;
+  }
+
+  /* ── PANELS ── */
+  .panel {
+    position: absolute;
+    z-index: 2000;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 20px;
+    width: min(380px, calc(100vw - 32px));
+    left: 50%;
+    transform: translateX(-50%);
+    box-shadow: 0 20px 60px rgba(0,0,0,0.8);
+    animation: slideUp 0.2s ease;
+  }
+  @keyframes slideUp { from { opacity:0; transform: translateX(-50%) translateY(20px); } }
+
+  #setup-panel { top: 50%; transform: translate(-50%, -50%); }
+  #leaderboard-panel { top: 80px; }
+
+  .panel h2 {
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 26px;
+    letter-spacing: 3px;
+    color: var(--accent);
+    margin-bottom: 6px;
+  }
+  .panel p { font-size: 11px; color: var(--muted); margin-bottom: 16px; line-height: 1.5; }
+
+  .panel input {
+    width: 100%;
+    background: rgba(0,0,0,0.4);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-family: 'DM Mono', monospace;
+    font-size: 14px;
+    padding: 12px 14px;
+    border-radius: 3px;
+    margin-bottom: 10px;
+    outline: none;
+    transition: border-color 0.2s;
+  }
+  .panel input:focus { border-color: var(--accent); }
+
+  .color-row {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 16px;
+  }
+  .color-swatch {
+    width: 32px; height: 32px;
+    border-radius: 50%;
+    cursor: pointer;
+    border: 2px solid transparent;
+    transition: transform 0.15s, border-color 0.15s;
+  }
+  .color-swatch:hover { transform: scale(1.15); }
+  .color-swatch.selected { border-color: #fff; transform: scale(1.15); }
+
+  .panel .btn-primary {
+    width: 100%;
+    background: var(--accent);
+    color: #000;
+    border: none;
+    border-radius: 3px;
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 20px;
+    letter-spacing: 2px;
+    padding: 14px;
+    cursor: pointer;
+    transition: opacity 0.15s;
+  }
+  .panel .btn-primary:hover { opacity: 0.85; }
+
+  .panel .close-btn {
+    position: absolute;
+    top: 14px; right: 16px;
+    background: none;
+    border: none;
+    color: var(--muted);
+    font-size: 18px;
+    cursor: pointer;
+    font-family: 'DM Mono', monospace;
+  }
+  .panel .close-btn:hover { color: var(--text); }
+
+  /* Leaderboard */
+  .lb-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 0;
+    border-bottom: 1px solid rgba(255,255,255,0.05);
+    font-size: 12px;
+  }
+  .lb-row:last-child { border-bottom: none; }
+  .lb-rank { font-family: 'Bebas Neue', sans-serif; font-size: 20px; color: var(--muted); width: 24px; }
+  .lb-dot { width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0; }
+  .lb-name { flex: 1; color: var(--text); }
+  .lb-area { color: var(--accent); font-weight: 500; }
+
+  /* ── TOAST ── */
+  #toast {
+    position: absolute;
+    top: 70px; left: 50%;
+    transform: translateX(-50%);
+    z-index: 3000;
+    background: rgba(0,0,0,0.85);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    padding: 8px 18px;
+    font-size: 11px;
+    letter-spacing: 1px;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.3s;
+    white-space: nowrap;
+    max-width: calc(100vw - 32px);
+    text-align: center;
+  }
+  #toast.show { opacity: 1; }
+
+  /* ── GPS DOT ── */
+  .gps-pulse {
+    width: 16px; height: 16px;
+    border-radius: 50%;
+    position: relative;
+  }
+  .gps-pulse::after {
+    content: '';
+    position: absolute;
+    inset: -4px;
+    border-radius: 50%;
+    border: 2px solid currentColor;
+    animation: gps-ring 1.5s ease-out infinite;
+    opacity: 0;
+  }
+  @keyframes gps-ring { 0% { transform: scale(0.5); opacity: 1; } 100% { transform: scale(2); opacity: 0; } }
+
+  /* ── OVERLAY ── */
+  #overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 1500;
+    background: rgba(0,0,0,0.6);
+    backdrop-filter: blur(4px);
+  }
+
+  /* Leaflet overrides */
+  .leaflet-control-zoom { display: none; }
+  .leaflet-tile-pane { filter: saturate(0.3) brightness(0.5); }
+
+  /* mobile safe area */
+  #hud-bottom { padding-bottom: max(16px, env(safe-area-inset-bottom)); }
+
+  #user-tag {
+    font-size: 11px;
+    color: var(--muted);
+    letter-spacing: 1px;
+  }
+  #user-tag span {
+    font-weight: 500;
+    color: var(--text);
+  }
+</style>
+
+</head>
+<body>
+
+<div id="map"></div>
+
+<!-- HUD TOP -->
+
+<div id="hud-top">
+  <div id="logo">RUN<span>CONQUER</span></div>
+  <div id="status-bar">
+    <div id="user-tag">RUNNER: <span id="display-name">—</span></div>
+    <div id="online-badge" class="badge badge-offline">OFFLINE</div>
+  </div>
+</div>
+
+<!-- HUD BOTTOM -->
+
+<div id="hud-bottom">
+  <div id="reset-bar">
+    <div class="dot"></div>
+    <span>GLOBAL RESET IN</span>
+    <div id="progress-bar-wrap"><div id="progress-bar" style="width:0%"></div></div>
+    <span id="countdown-text">—</span>
+  </div>
+  <div id="stats-row">
+    <div class="stat-card">
+      <div class="stat-label">Distance</div>
+      <div class="stat-value" id="stat-dist">0.0</div>
+      <div class="stat-unit">KM</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Territory</div>
+      <div class="stat-value" id="stat-area">0</div>
+      <div class="stat-unit">TILES</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Duration</div>
+      <div class="stat-value" id="stat-time">0:00</div>
+      <div class="stat-unit">MIN</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Pace</div>
+      <div class="stat-value" id="stat-pace">—</div>
+      <div class="stat-unit">MIN/KM</div>
+    </div>
+  </div>
+  <div id="btn-row">
+    <button class="btn" id="btn-center" onclick="centerOnUser()">⊕</button>
+    <button class="btn" id="btn-run" onclick="toggleRun()">START RUN</button>
+    <button class="btn" id="btn-leaderboard" onclick="toggleLeaderboard()">🏆</button>
+  </div>
+</div>
+
+<!-- TOAST -->
+
+<div id="toast"></div>
+
+<!-- OVERLAY + SETUP PANEL -->
+
+<div id="overlay" style="display:none"></div>
+<div id="setup-panel" class="panel">
+  <h2>JOIN THE CONQUEST</h2>
+  <p>Enter your runner name and choose your territory color. Every tile you run through becomes yours. Territory resets every 2 days. Can you dominate the map?</p>
+  <input type="text" id="name-input" placeholder="YOUR RUNNER NAME" maxlength="20" />
+  <div class="color-row" id="color-row"></div>
+  <button class="btn-primary" onclick="setupRunner()">CLAIM YOUR IDENTITY</button>
+</div>
+
+<!-- LEADERBOARD PANEL -->
+
+<div id="leaderboard-panel" class="panel" style="display:none">
+  <button class="close-btn" onclick="toggleLeaderboard()">✕</button>
+  <h2>LEADERBOARD</h2>
+  <p>TOP TERRITORY HOLDERS — RESETS IN <span id="lb-reset">—</span></p>
+  <div id="lb-list"></div>
+</div>
+
+<script>
+// ════════════════════════════════════════════════════════════════════
+//  RUNCONQUER — Core App
+// ════════════════════════════════════════════════════════════════════
+
+const TILE_SIZE = 0.0003; // ~33m grid cells (degrees)
+const RESET_INTERVAL_MS = 2 * 24 * 60 * 60 * 1000; // 2 days
+const STORAGE_KEY = 'runconquer_v1';
+const RESET_KEY = 'runconquer_reset';
+const PLAYER_COLORS = [
+  '#00ff88','#ff3366','#3388ff','#ffaa00',
+  '#ff44cc','#44ffee','#ff7700','#aaffaa'
+];
+
+let map, playerMarker, pathPolyline;
+let isRunning = false;
+let watchId = null;
+let positions = [];
+let distanceKm = 0;
+let runStart = null;
+let myTiles = new Set();
+let allTiles = {}; // key -> {color, name, runnerId}
+let tilePolygons = {};
+let myRunnerId, myName, myColor;
+let lastPos = null;
+let syncInterval = null;
+let firebase = null;
+
+// ── Init ─────────────────────────────────────────────────────────────
+
+window.addEventListener('load', async () => {
+  // Wait for firebase module
+  await new Promise(r => setTimeout(r, 800));
+  firebase = window.__firestore || null;
+
+  initMap();
+  loadLocalData();
+  checkReset();
+  startCountdown();
+  syncFromFirebase();
+  setInterval(syncFromFirebase, 15000); // sync every 15s
+
+  const saved = localStorage.getItem(STORAGE_KEY);
+  if (saved) {
+    const d = JSON.parse(saved);
+    myRunnerId = d.runnerId;
+    myName = d.name;
+    myColor = d.color;
+    document.getElementById('display-name').textContent = myName;
+    hideSetup();
+    toast(`WELCOME BACK, ${myName.toUpperCase()}`, 2500);
+  } else {
+    buildColorPicker();
+    showSetup();
+  }
+});
+
+// ── MAP ──────────────────────────────────────────────────────────────
+
+function initMap() {
+  map = L.map('map', {
+    zoomControl: false,
+    attributionControl: false,
+    tap: false
+  }).setView([51.5, -0.09], 15);
+
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '© OpenStreetMap'
+  }).addTo(map);
+
+  // attrib small
+  L.control.attribution({ prefix: false, position: 'bottomright' }).addTo(map);
+
+  // Try to get location on load
+  if (navigator.geolocation) {
+    navigator.geolocation.getCurrentPosition(pos => {
+      map.setView([pos.coords.latitude, pos.coords.longitude], 16);
+      placePlayerMarker(pos.coords.latitude, pos.coords.longitude);
+    }, () => {});
+  }
+}
+
+function placePlayerMarker(lat, lng) {
+  const color = myColor || '#00ff88';
+  const icon = L.divIcon({
+    html: `<div style="width:14px;height:14px;border-radius:50%;background:${color};border:2px solid #fff;box-shadow:0 0 10px ${color}"></div>`,
+    className: '',
+    iconSize: [14, 14],
+    iconAnchor: [7, 7]
+  });
+  if (playerMarker) { playerMarker.setLatLng([lat, lng]); playerMarker.setIcon(icon); }
+  else playerMarker = L.marker([lat, lng], { icon, zIndexOffset: 1000 }).addTo(map);
+}
+
+function centerOnUser() {
+  if (lastPos) map.setView([lastPos.lat, lastPos.lng], 16);
+  else toast('WAITING FOR GPS...', 1500);
+}
+
+// ── TILE SYSTEM ──────────────────────────────────────────────────────
+
+function latLngToTileKey(lat, lng) {
+  const tx = Math.floor(lng / TILE_SIZE);
+  const ty = Math.floor(lat / TILE_SIZE);
+  return `${tx}_${ty}`;
+}
+
+function tileKeyToLatLng(key) {
+  const [tx, ty] = key.split('_').map(Number);
+  const lat = ty * TILE_SIZE;
+  const lng = tx * TILE_SIZE;
+  return { lat, lng };
+}
+
+function drawTile(key, color, name, isOwn) {
+  const { lat, lng } = tileKeyToLatLng(key);
+  const bounds = [
+    [lat, lng],
+    [lat + TILE_SIZE, lng],
+    [lat + TILE_SIZE, lng + TILE_SIZE],
+    [lat, lng + TILE_SIZE]
+  ];
+
+  if (tilePolygons[key]) {
+    tilePolygons[key].setStyle({
+      fillColor: color,
+      color: isOwn ? '#ffffff' : color,
+      fillOpacity: isOwn ? 0.45 : 0.25,
+      weight: isOwn ? 1.5 : 0.5
+    });
+    return;
+  }
+
+  const poly = L.polygon(bounds, {
+    fillColor: color,
+    fillOpacity: isOwn ? 0.45 : 0.25,
+    color: isOwn ? '#ffffff' : color,
+    weight: isOwn ? 1.5 : 0.5,
+    interactive: false
+  }).addTo(map);
+
+  tilePolygons[key] = poly;
+}
+
+function removeTile(key) {
+  if (tilePolygons[key]) {
+    map.removeLayer(tilePolygons[key]);
+    delete tilePolygons[key];
+  }
+}
+
+function claimTile(lat, lng) {
+  const key = latLngToTileKey(lat, lng);
+  const existing = allTiles[key];
+
+  // If already ours, skip
+  if (existing && existing.runnerId === myRunnerId) return;
+
+  // Unclaim old owner's tile count (local display only)
+  // Add new tile
+  allTiles[key] = { color: myColor, name: myName, runnerId: myRunnerId };
+  myTiles.add(key);
+
+  drawTile(key, myColor, myName, true);
+  updateStats();
+  saveLocalData();
+
+  // Push to firebase
+  if (firebase && firebase.onlineMode) {
+    pushTileToFirebase(key);
+  }
+}
+
+// ── GPS / RUNNING ────────────────────────────────────────────────────
+
+function toggleRun() {
+  if (!myRunnerId) { showSetup(); return; }
+  isRunning ? stopRun() : startRun();
+}
+
+function startRun() {
+  if (!navigator.geolocation) { toast('GEOLOCATION NOT SUPPORTED', 2000); return; }
+  isRunning = true;
+  positions = [];
+  distanceKm = 0;
+  runStart = Date.now();
+
+  document.getElementById('btn-run').textContent = 'STOP RUN';
+  document.getElementById('btn-run').classList.add('running');
+  toast('RUN STARTED — CONQUER TERRITORY!', 2000);
+
+  // Path line
+  if (pathPolyline) map.removeLayer(pathPolyline);
+  pathPolyline = L.polyline([], { color: myColor, weight: 3, opacity: 0.8 }).addTo(map);
+
+  watchId = navigator.geolocation.watchPosition(
+    onPosition,
+    err => toast('GPS ERROR: ' + err.message, 2000),
+    { enableHighAccuracy: true, maximumAge: 3000, timeout: 10000 }
+  );
+
+  // Stats update every second
+  syncInterval = setInterval(updateStats, 1000);
+}
+
+function stopRun() {
+  isRunning = false;
+  if (watchId !== null) { navigator.geolocation.clearWatch(watchId); watchId = null; }
+  if (syncInterval) { clearInterval(syncInterval); syncInterval = null; }
+
+  document.getElementById('btn-run').textContent = 'START RUN';
+  document.getElementById('btn-run').classList.remove('running');
+  toast(`RUN COMPLETE! ${myTiles.size} TILES OWNED`, 3000);
+  saveLocalData();
+}
+
+function onPosition(pos) {
+  const { latitude: lat, longitude: lng, accuracy } = pos.coords;
+  lastPos = { lat, lng };
+
+  placePlayerMarker(lat, lng);
+  pathPolyline.addLatLng([lat, lng]);
+
+  if (positions.length > 0) {
+    const prev = positions[positions.length - 1];
+    const d = haversine(prev.lat, prev.lng, lat, lng);
+    if (d > 0.002 && d < 0.5) { // filter GPS jumps
+      distanceKm += d;
+      claimTile(lat, lng);
+    }
+  } else {
+    claimTile(lat, lng);
+    map.setView([lat, lng], 16);
+  }
+
+  positions.push({ lat, lng });
+  updateStats();
+}
+
+function haversine(lat1, lng1, lat2, lng2) {
+  const R = 6371;
+  const dLat = (lat2 - lat1) * Math.PI / 180;
+  const dLng = (lng2 - lng1) * Math.PI / 180;
+  const a = Math.sin(dLat/2)**2 + Math.cos(lat1*Math.PI/180) * Math.cos(lat2*Math.PI/180) * Math.sin(dLng/2)**2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+}
+
+// ── STATS ────────────────────────────────────────────────────────────
+
+function updateStats() {
+  document.getElementById('stat-dist').textContent = distanceKm.toFixed(1);
+  document.getElementById('stat-area').textContent = myTiles.size;
+
+  if (runStart) {
+    const elapsed = (Date.now() - runStart) / 1000;
+    const mins = Math.floor(elapsed / 60);
+    const secs = Math.floor(elapsed % 60);
+    document.getElementById('stat-time').textContent = `${mins}:${secs.toString().padStart(2,'0')}`;
+
+    if (distanceKm > 0.05) {
+      const pace = elapsed / 60 / distanceKm;
+      const pm = Math.floor(pace);
+      const ps = Math.round((pace - pm) * 60);
+      document.getElementById('stat-pace').textContent = `${pm}:${ps.toString().padStart(2,'0')}`;
+    }
+  }
+}
+
+// ── RESET SYSTEM ─────────────────────────────────────────────────────
+
+function checkReset() {
+  const lastReset = parseInt(localStorage.getItem(RESET_KEY) || '0');
+  const now = Date.now();
+  if (now - lastReset >= RESET_INTERVAL_MS) {
+    performReset();
+  }
+}
+
+function performReset() {
+  localStorage.setItem(RESET_KEY, Date.now().toString());
+  // Clear all tiles
+  Object.keys(tilePolygons).forEach(k => { map.removeLayer(tilePolygons[k]); });
+  tilePolygons = {};
+  allTiles = {};
+  myTiles.clear();
+  saveLocalData();
+  toast('GLOBAL RESET — ALL TERRITORY CLEARED!', 4000);
+}
+
+function startCountdown() {
+  setInterval(() => {
+    const lastReset = parseInt(localStorage.getItem(RESET_KEY) || Date.now().toString());
+    const elapsed = Date.now() - lastReset;
+    const remaining = RESET_INTERVAL_MS - elapsed;
+
+    if (remaining <= 0) { checkReset(); return; }
+
+    const hours = Math.floor(remaining / 3600000);
+    const mins = Math.floor((remaining % 3600000) / 60000);
+    const progress = (elapsed / RESET_INTERVAL_MS) * 100;
+
+    document.getElementById('countdown-text').textContent =
+      `${hours}H ${mins.toString().padStart(2,'0')}M`;
+    document.getElementById('progress-bar').style.width = progress + '%';
+    document.getElementById('lb-reset').textContent = `${hours}H ${mins}M`;
+  }, 1000);
+}
+
+// ── FIREBASE SYNC ────────────────────────────────────────────────────
+
+async function pushTileToFirebase(key) {
+  if (!firebase || !firebase.db) return;
+  const { db, collection, addDoc, getDocs, query, where, deleteDoc, doc, serverTimestamp } = firebase;
+  try {
+    // Remove old entry for this tile
+    const q = query(collection(db, 'tiles'), where('key', '==', key));
+    const snap = await getDocs(q);
+    snap.forEach(d => deleteDoc(doc(db, 'tiles', d.id)));
+    // Add new
+    await addDoc(collection(db, 'tiles'), {
+      key,
+      color: myColor,
+      name: myName,
+      runnerId: myRunnerId,
+      updatedAt: serverTimestamp()
+    });
+  } catch(e) { console.warn('Firebase push failed', e); }
+}
+
+async function syncFromFirebase() {
+  if (!firebase || !firebase.db) {
+    document.getElementById('online-badge').className = 'badge badge-offline';
+    document.getElementById('online-badge').textContent = 'OFFLINE';
+    return;
+  }
+  const { db, collection, getDocs, Timestamp } = firebase;
+  try {
+    const snap = await getDocs(collection(db, 'tiles'));
+    document.getElementById('online-badge').className = 'badge badge-online';
+    document.getElementById('online-badge').textContent = 'ONLINE';
+
+    const now = Date.now();
+    const lastReset = parseInt(localStorage.getItem(RESET_KEY) || '0');
+
+    snap.forEach(d => {
+      const data = d.data();
+      const { key, color, name, runnerId, updatedAt } = data;
+
+      // Skip stale tiles (before last reset)
+      if (updatedAt && updatedAt.toMillis && updatedAt.toMillis() < lastReset) return;
+
+      if (!allTiles[key]) {
+        allTiles[key] = { color, name, runnerId };
+        const isOwn = runnerId === myRunnerId;
+        if (isOwn) myTiles.add(key);
+        drawTile(key, color, name, isOwn);
+      }
+    });
+    updateStats();
+  } catch(e) {
+    document.getElementById('online-badge').className = 'badge badge-offline';
+    document.getElementById('online-badge').textContent = 'OFFLINE';
+    console.warn('Firebase sync failed', e);
+  }
+}
+
+// ── LOCAL STORAGE ─────────────────────────────────────────────────────
+
+function saveLocalData() {
+  const data = {
+    runnerId: myRunnerId,
+    name: myName,
+    color: myColor,
+    tiles: Array.from(myTiles),
+    allTiles: allTiles
+  };
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+}
+
+function loadLocalData() {
+  const saved = localStorage.getItem(STORAGE_KEY);
+  if (!saved) return;
+  const d = JSON.parse(saved);
+  allTiles = d.allTiles || {};
+  if (d.runnerId) {
+    myRunnerId = d.runnerId;
+    myName = d.name;
+    myColor = d.color;
+    myTiles = new Set(d.tiles || []);
+  }
+  // Draw all tiles
+  Object.entries(allTiles).forEach(([key, t]) => {
+    const isOwn = t.runnerId === myRunnerId;
+    drawTile(key, t.color, t.name, isOwn);
+  });
+  updateStats();
+}
+
+// ── SETUP ────────────────────────────────────────────────────────────
+
+let selectedColor = PLAYER_COLORS[0];
+
+function buildColorPicker() {
+  const row = document.getElementById('color-row');
+  PLAYER_COLORS.forEach((c, i) => {
+    const sw = document.createElement('div');
+    sw.className = 'color-swatch' + (i === 0 ? ' selected' : '');
+    sw.style.background = c;
+    sw.onclick = () => {
+      document.querySelectorAll('.color-swatch').forEach(s => s.classList.remove('selected'));
+      sw.classList.add('selected');
+      selectedColor = c;
+    };
+    row.appendChild(sw);
+  });
+}
+
+function setupRunner() {
+  const nameInput = document.getElementById('name-input').value.trim();
+  if (!nameInput) { toast('ENTER YOUR RUNNER NAME', 1500); return; }
+  myName = nameInput.toUpperCase();
+  myColor = selectedColor;
+  myRunnerId = 'runner_' + Date.now() + '_' + Math.random().toString(36).slice(2,7);
+  document.getElementById('display-name').textContent = myName;
+  saveLocalData();
+  hideSetup();
+  toast(`READY TO CONQUER, ${myName}!`, 2500);
+}
+
+function showSetup() {
+  document.getElementById('overlay').style.display = 'block';
+  document.getElementById('setup-panel').style.display = 'block';
+  buildColorPicker();
+}
+function hideSetup() {
+  document.getElementById('overlay').style.display = 'none';
+  document.getElementById('setup-panel').style.display = 'none';
+}
+
+// ── LEADERBOARD ───────────────────────────────────────────────────────
+
+function toggleLeaderboard() {
+  const panel = document.getElementById('leaderboard-panel');
+  if (panel.style.display === 'none') {
+    buildLeaderboard();
+    panel.style.display = 'block';
+    document.getElementById('overlay').style.display = 'block';
+    document.getElementById('overlay').onclick = toggleLeaderboard;
+  } else {
+    panel.style.display = 'none';
+    document.getElementById('overlay').style.display = 'none';
+    document.getElementById('overlay').onclick = null;
+  }
+}
+
+function buildLeaderboard() {
+  const tally = {};
+  Object.values(allTiles).forEach(t => {
+    if (!tally[t.runnerId]) tally[t.runnerId] = { name: t.name, color: t.color, count: 0 };
+    tally[t.runnerId].count++;
+  });
+
+  const sorted = Object.entries(tally).sort((a,b) => b[1].count - a[1].count).slice(0, 10);
+  const list = document.getElementById('lb-list');
+  list.innerHTML = '';
+
+  if (!sorted.length) {
+    list.innerHTML = '<div style="color:var(--muted);font-size:11px;padding:12px 0">NO TERRITORY CLAIMED YET</div>';
+    return;
+  }
+
+  sorted.forEach(([rid, data], i) => {
+    const row = document.createElement('div');
+    row.className = 'lb-row';
+    const isMe = rid === myRunnerId;
+    row.innerHTML = `
+      <div class="lb-rank">${i+1}</div>
+      <div class="lb-dot" style="background:${data.color}"></div>
+      <div class="lb-name" style="${isMe ? 'color:var(--accent)' : ''}">${data.name}${isMe ? ' (YOU)' : ''}</div>
+      <div class="lb-area">${data.count} <span style="color:var(--muted);font-size:9px">TILES</span></div>
+    `;
+    list.appendChild(row);
+  });
+}
+
+// ── TOAST ─────────────────────────────────────────────────────────────
+
+let toastTimer;
+function toast(msg, duration = 2000) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), duration);
+}
+
+// ── SERVICE WORKER (offline) ──────────────────────────────────────────
+
+if ('serviceWorker' in navigator) {
+  const swCode = `
+    const CACHE = 'runconquer-v1';
+    const ASSETS = [
+      'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css',
+      'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js',
+      'https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Mono:wght@400;500&display=swap'
+    ];
+    self.addEventListener('install', e => {
+      e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS).catch(()=>{})));
+    });
+    self.addEventListener('fetch', e => {
+      e.respondWith(
+        caches.match(e.request).then(r => r || fetch(e.request).then(res => {
+          if (res.ok && e.request.url.startsWith('https://')) {
+            caches.open(CACHE).then(c => c.put(e.request, res.clone()));
+          }
+          return res;
+        }).catch(() => caches.match(e.request)))
+      );
+    });
+  `;
+  const blob = new Blob([swCode], { type: 'application/javascript' });
+  const swUrl = URL.createObjectURL(blob);
+  navigator.serviceWorker.register(swUrl).catch(() => {});
+}
+
+</script>
+
+</body>
+</html>
